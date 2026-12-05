@@ -160,7 +160,7 @@ export function prepareAcademicHome(
               : [
                   ['Adaptive disturbance rejection. ', [['b']]],
                   [
-                    'A two-flexible-joint manipulator with feedforward compensation off (red) and on (blue). Observer-based compensation significantly reduces joint tracking errors by learning and compensating for unknown disturbances.'
+                    'A flexible-joint manipulator with feedforward compensation off (red) and on (blue). Observer-based feedforward compensation significantly reduces joint tracking errors by learning and compensating for unknown disturbances.'
                   ]
                 ]
           }
