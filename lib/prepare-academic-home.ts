@@ -134,40 +134,48 @@ export function prepareAcademicHome(
     } as Block)
   }
   const researchMedia: string[] = []
-  const researchBody = research.filter((id) => {
-    if (researchLinks.includes(id)) return false
+  const captionBlocks = new Set<string>()
+  const researchBody = research.filter((id, index) => {
+    if (researchLinks.includes(id) || captionBlocks.has(id)) return false
     const block = read(id)
-    if (block?.type === 'image' || block?.type === 'video') {
-      const imageSource = block.properties?.source?.[0]?.[0] ?? ''
+    const isResearchMedia =
+      block?.type === 'video' ||
+      (block?.type === 'image' &&
+        /manipulator_[^/?#]*\.gif(?:[?#]|$)/i.test(
+          block.properties?.source?.[0]?.[0] ?? ''
+        ))
+    if (block && isResearchMedia) {
+      // Caption content belongs to Notion. Prefer the media's native caption;
+      // otherwise use the following paragraph, preserving its rich text.
+      let caption = block.properties?.caption
+      const nextId = research[index + 1]
+      const nextBlock = nextId ? read(nextId) : undefined
       if (
-        /manipulator_[^/?#]*\.(?:gif|mp4)(?:[?#]|$)/i.test(
-          imageSource
-        )
+        !caption?.some((part) => part[0].trim()) &&
+        nextId &&
+        nextBlock?.type === 'text' &&
+        !nextBlock.content?.length &&
+        nextBlock.properties?.title?.some((part) => part[0].trim())
       ) {
-        write({
-          ...block,
-          format: {
-            ...block.format,
-            block_width: 760,
-            block_full_width: false,
-            block_page_width: false
-          },
-          properties: {
-            ...block.properties,
-            // An authored Notion caption takes precedence over this default.
-            caption: block.properties?.caption?.length
-              ? block.properties.caption
-              : [
-                  ['Adaptive disturbance rejection. ', [['b']]],
-                  [
-                    'A flexible-joint manipulator with feedforward compensation off (red) and on (blue). Observer-based feedforward compensation significantly reduces joint tracking errors by learning and compensating for unknown disturbances.'
-                  ]
-                ]
-          }
-        } as Block)
-        researchMedia.push(id)
-        return false
+        caption = nextBlock.properties.title
+        // Show this paragraph once, beneath its video rather than in the body.
+        captionBlocks.add(nextId)
       }
+      write({
+        ...block,
+        format: {
+          ...block.format,
+          block_width: 760,
+          block_full_width: false,
+          block_page_width: false
+        },
+        properties: {
+          ...block.properties,
+          ...(caption ? { caption } : {})
+        }
+      } as Block)
+      researchMedia.push(id)
+      return false
     }
     if (block?.type !== 'header') return true
     const name = title(id).toLowerCase()

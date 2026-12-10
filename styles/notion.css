@@ -68,9 +68,8 @@
   width: 100% !important;
 }
 
-/* Keep the research video and its caption in the normal document flow.
-   Notion's fixed 320px container is too short for this 1440 x 1000 video. */
-.academic-home .notion-asset-wrapper-video:has(video[src*="manipulator_"]) {
+/* Keep native homepage videos and their Notion captions in normal flow. */
+.academic-home .notion-asset-wrapper-video:has(video) {
   display: block;
   flex: 0 0 auto;
   width: min(100%, 760px) !important;
@@ -79,28 +78,28 @@
   margin: 1.5rem auto 2rem;
 }
 
-.academic-home .notion-asset-wrapper-video:has(video[src*="manipulator_"]) > div {
+.academic-home .notion-asset-wrapper-video:has(video) > div {
   display: block !important;
   width: 100% !important;
   height: auto !important;
   min-height: 0;
 }
 
-.academic-home .notion-asset-wrapper-video video[src*="manipulator_"] {
+.academic-home .notion-asset-wrapper-video video {
   box-sizing: border-box;
   display: block;
   position: relative;
   width: 100% !important;
   height: auto !important;
   max-height: none;
-  aspect-ratio: auto 36 / 25;
+  aspect-ratio: auto;
   object-fit: contain;
   border: 1px solid rgba(127, 127, 127, 0.22);
   border-radius: 12px;
   background: #fff;
 }
 
-.academic-home .notion-asset-wrapper-video:has(video[src*="manipulator_"]) .notion-asset-caption {
+.academic-home .notion-asset-wrapper-video:has(video) .notion-asset-caption {
   position: static;
   height: auto;
   padding: 0.85rem 0.25rem 0;
