@@ -3,18 +3,25 @@ import dynamic from 'next/dynamic'
 import Image from 'next/legacy/image'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
-import { type PageBlock } from 'notion-types'
+import {
+  type EmbedBlock,
+  type ExtendedRecordMap,
+  type PageBlock,
+  type VideoBlock
+} from 'notion-types'
 import {
   formatDate,
   getBlockTitle,
   getBlockValue,
-  getPageProperty
+  getPageProperty,
+  getTextContent
 } from 'notion-utils'
 import * as React from 'react'
 import BodyClassName from 'react-body-classname'
 import {
   type NotionComponents,
   NotionRenderer,
+  Text,
   useNotionContext
 } from 'react-notion-x'
 import { EmbeddedTweet, TweetNotFound, TweetSkeleton } from 'react-tweet'
@@ -202,6 +209,155 @@ const notionRendererComponents: Partial<NotionComponents> = {
   propertyDateValue
 }
 
+// Keep the video URL out of the HTML until it is near the viewport.
+function HomepageVideo({
+  block,
+  blockId
+}: {
+  block: VideoBlock
+  blockId: string
+}) {
+  const { recordMap } = useNotionContext()
+  const videoRef = React.useRef<HTMLVideoElement>(null)
+  const [hasLoaded, setHasLoaded] = React.useState(false)
+  const [isNearViewport, setIsNearViewport] = React.useState(false)
+  const [aspectRatio, setAspectRatio] = React.useState(
+    block.format?.block_aspect_ratio
+      ? 1 / block.format.block_aspect_ratio
+      : 1440 / 1000
+  )
+  const source =
+    recordMap.signed_urls?.[block.id] || block.properties?.source?.[0]?.[0]
+  const caption = block.properties?.caption
+
+  React.useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+    video.defaultMuted = true
+    video.muted = true
+
+    if (typeof IntersectionObserver === 'undefined') {
+      setHasLoaded(true)
+      setIsNearViewport(true)
+      return
+    }
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        const isNear = !!entry?.isIntersecting
+        setIsNearViewport(isNear)
+        if (isNear) setHasLoaded(true)
+      },
+      { rootMargin: '200px 0px', threshold: 0 }
+    )
+    observer.observe(video)
+    return () => observer.disconnect()
+  }, [])
+
+  React.useEffect(() => {
+    const video = videoRef.current
+    if (!video || !hasLoaded) return
+
+    const updatePlayback = () => {
+      if (isNearViewport && !document.hidden) {
+        void video.play().catch(() => {
+          // Native controls remain available if the browser blocks autoplay.
+        })
+      } else {
+        video.pause()
+      }
+    }
+
+    updatePlayback()
+    document.addEventListener('visibilitychange', updatePlayback)
+    return () => {
+      document.removeEventListener('visibilitychange', updatePlayback)
+      video.pause()
+    }
+  }, [hasLoaded, isNearViewport, source])
+
+  return (
+    <figure
+      className={cs(
+        'notion-asset-wrapper',
+        'notion-asset-wrapper-video',
+        block.format?.block_full_width && 'notion-asset-wrapper-full',
+        blockId
+      )}
+    >
+      <div style={{ width: '100%' }}>
+        <video
+          ref={videoRef}
+          src={hasLoaded ? source : undefined}
+          preload={hasLoaded ? 'metadata' : 'none'}
+          muted
+          loop
+          playsInline
+          controls
+          aria-label={getTextContent(caption) || 'Research simulation video'}
+          style={{ display: 'block', width: '100%', aspectRatio }}
+          onLoadedMetadata={(event) => {
+            const video = event.currentTarget
+            if (video.videoWidth && video.videoHeight) {
+              setAspectRatio(video.videoWidth / video.videoHeight)
+            }
+          }}
+        />
+      </div>
+      {caption && (
+        <figcaption className='notion-asset-caption'>
+          <Text value={caption} block={block} />
+        </figcaption>
+      )}
+    </figure>
+  )
+}
+
+function useHomepageVideos(
+  recordMap: ExtendedRecordMap | undefined,
+  enabled: boolean
+) {
+  // Outside NotionRenderer, this is the normal renderer for other embeds.
+  const { components: defaultComponents } = useNotionContext()
+  const DefaultEmbed = defaultComponents.Embed
+
+  return React.useMemo(() => {
+    if (!enabled || !recordMap) {
+      return { recordMap, components: notionRendererComponents }
+    }
+
+    const blocks = { ...recordMap.block }
+    const videos = new Map<string, VideoBlock>()
+    for (const [id, record] of Object.entries(recordMap.block)) {
+      const block = getBlockValue(record)
+      if (block?.type !== 'video') continue
+      const source =
+        recordMap.signed_urls?.[id] || block.properties?.source?.[0]?.[0] || ''
+      // Leave hosted players such as YouTube and Vimeo to Notion's renderer.
+      if (!/\.(?:mp4|m4v|webm|ogv|ogg|mov)(?:[?#]|$)/i.test(source)) continue
+
+      videos.set(block.id, block)
+      // react-notion-x exposes an Embed override but no native Video override.
+      // Adapt only this render copy; keep the original records and captions.
+      blocks[id] = { role: 'reader', value: { ...block, type: 'embed' } }
+    }
+
+    function HomepageEmbed(props: { block: EmbedBlock; blockId: string }) {
+      const video = videos.get(props.block.id)
+      return video ? (
+        <HomepageVideo block={video} blockId={props.blockId} />
+      ) : (
+        <DefaultEmbed {...props} />
+      )
+    }
+
+    return {
+      recordMap: { ...recordMap, block: blocks },
+      components: { ...notionRendererComponents, Embed: HomepageEmbed }
+    }
+  }, [recordMap, enabled, DefaultEmbed])
+}
+
 export function NotionPage({
   site,
   recordMap,
@@ -234,37 +390,7 @@ export function NotionPage({
     [isAcademicHome, recordMap, site]
   )
 
-  React.useEffect(() => {
-    if (!isAcademicHome || !displayRecordMap || error || router.isFallback) return
-
-    const configured = new WeakSet<HTMLVideoElement>()
-    const configureVideos = () => {
-      document
-        .querySelectorAll<HTMLVideoElement>(
-          '.academic-home .notion-asset-wrapper-video video'
-        )
-        .forEach((video) => {
-          if (configured.has(video)) return
-          configured.add(video)
-
-          // Mute before requesting autoplay; keep playback inline on mobile.
-          video.defaultMuted = true
-          video.muted = true
-          video.loop = true
-          video.autoplay = true
-          video.playsInline = true
-          void video.play().catch(() => {
-            // Keep the existing controls available if autoplay is blocked.
-          })
-        })
-    }
-
-    configureVideos()
-    // Notion can mount native video elements after the initial render.
-    const observer = new MutationObserver(configureVideos)
-    observer.observe(document.body, { childList: true, subtree: true })
-    return () => observer.disconnect()
-  }, [isAcademicHome, displayRecordMap, error, router.isFallback])
+  const videoRendering = useHomepageVideos(displayRecordMap, isAcademicHome)
 
   const keys = Object.keys(recordMap?.block || {})
   const block = getBlockValue(recordMap?.block?.[keys[0]!])
@@ -350,8 +476,8 @@ export function NotionPage({
           isAcademicHome && 'index-page academic-home'
         )}
         darkMode={isDarkMode}
-        components={notionRendererComponents}
-        recordMap={displayRecordMap!}
+        components={videoRendering.components}
+        recordMap={videoRendering.recordMap!}
         rootPageId={site.rootNotionPageId}
         rootDomain={site.domain}
         fullPage={!isLiteMode}
