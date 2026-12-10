@@ -294,6 +294,7 @@ function HomepageVideo({
           loop
           playsInline
           controls
+          controlsList="nodownload"
           aria-label={getTextContent(caption) || 'Research simulation video'}
           style={{ display: 'block', width: '100%', aspectRatio }}
           onLoadedMetadata={(event) => {
